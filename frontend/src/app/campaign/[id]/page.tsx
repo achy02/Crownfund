@@ -1,6 +1,6 @@
 "use client";
 import CampaignDetails from "@/components/CampaignDetails";
-import { motion } from "framer-motion";
+import { motion } from "motion/react";
 
 export default function CampaignPage() {
   return (

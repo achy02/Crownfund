@@ -8,7 +8,7 @@ import { TokenETH } from "@web3icons/react";
 import AutoPlay from "embla-carousel-autoplay";
 import useEmblaCarousel from "embla-carousel-react";
 import { ethers } from "ethers";
-import { motion } from "framer-motion";
+import { motion } from "motion/react";
 import {
   ArrowLeft,
   Calendar,
@@ -16,7 +16,9 @@ import {
   Copy,
   Info,
   Shield,
+  ShieldCheck,
   Users,
+  Heart
 } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import type React from "react";
@@ -41,6 +43,7 @@ interface Campaign {
   totalFunds: string;
   status: number;
   fundsReleased: boolean;
+  category: number;
   mediaHashes: string[];
   escrow: string;
 }
@@ -86,7 +89,7 @@ const Media: React.FC<MediaProps> = ({ url }) => {
   if (isLoading) {
     return (
       <div className="w-full h-full flex items-center justify-center bg-background">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-teal-500"></div>
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary"></div>
       </div>
     );
   }
@@ -108,7 +111,7 @@ const Media: React.FC<MediaProps> = ({ url }) => {
 
   if (videoError) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-background text-red-500">
+      <div className="w-full h-full flex items-center justify-center bg-background text-destructive">
         <p>Error loading video</p>
       </div>
     );
@@ -145,8 +148,8 @@ const DynamicCarousel: React.FC<DynamicCarouselProps> = ({ campaign }) => {
   // Handle case where there are no media items
   if (!campaign.mediaHashes || campaign.mediaHashes.length === 0) {
     return (
-      <div className="flex items-center justify-center h-[500px] bg-background rounded-xl shadow-lg">
-        <p className="text-lg text-foreground font-roboto-mono">
+      <div className="flex items-center justify-center h-[500px] bg-background rounded-xl shadow-lg border border-border">
+        <p className="text-lg text-muted-foreground font-roboto-mono">
           No media available
         </p>
       </div>
@@ -161,7 +164,7 @@ const DynamicCarousel: React.FC<DynamicCarouselProps> = ({ campaign }) => {
             const mediaUrl = `https://gateway.pinata.cloud/ipfs/${hash}`;
             return (
               <div key={hash} className="flex-[0_0_100%] min-w-0 relative">
-                <div className="flex items-center justify-center h-[500px] rounded-xl">
+                <div className="flex items-center justify-center h-[500px] rounded-xl bg-muted/20">
                   <Media url={mediaUrl} />
                 </div>
               </div>
@@ -176,7 +179,7 @@ const DynamicCarousel: React.FC<DynamicCarouselProps> = ({ campaign }) => {
           return (
             <div
               key={index}
-              className="flex-[0_0_auto] w-[100px] h-[80px] cursor-pointer rounded-lg border-2 border-transparent hover:border-teal-500 transition-all duration-300 overflow-hidden"
+              className="flex-[0_0_auto] w-[100px] h-[80px] cursor-pointer rounded-lg border-2 border-transparent hover:border-primary transition-all duration-300 overflow-hidden"
               onClick={() => emblaApi?.scrollTo(index)}
             >
               <Media url={mediaUrl} />
@@ -202,7 +205,10 @@ export default function CampaignDetails() {
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [contribution, setContribution] = useState<string>("");
+  const [contributorName, setContributorName] = useState<string>("");
   const [contributeLoading, setContributeLoading] = useState<boolean>(false);
+  const [showSuccess, setShowSuccess] = useState<boolean>(false);
+  const [lastTxHash, setLastTxHash] = useState<string>("");
   const [refundLoading, setRefundLoading] = useState<boolean>(false);
   const [releaseLoading, setReleaseLoading] = useState<boolean>(false);
   const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
@@ -219,6 +225,7 @@ export default function CampaignDetails() {
         totalFunds,
         status,
         fundsReleased,
+        category,
         mediaHashes,
         escrow,
       ] = await contract.getCampaign(Number(id));
@@ -254,6 +261,7 @@ export default function CampaignDetails() {
         totalFunds: totalFunds.toString(),
         status: Number(status),
         fundsReleased,
+        category: Number(category),
         mediaHashes,
         escrow,
       });
@@ -340,6 +348,8 @@ export default function CampaignDetails() {
       await tx.wait();
       toast.success("Contribution Successful", {});
       setContribution("");
+      setLastTxHash(String(tx.hash));
+      setShowSuccess(true);
       await fetchData();
     } catch (error) {
       console.error("Error contributing:", error);
@@ -395,7 +405,7 @@ export default function CampaignDetails() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background text-foreground">
         <div className="flex flex-col items-center">
-          <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-teal-500 mb-4"></div>
+          <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-primary mb-4"></div>
           <p className="text-lg">Loading campaign details...</p>
         </div>
       </div>
@@ -405,14 +415,14 @@ export default function CampaignDetails() {
   if (!campaign) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background text-foreground">
-        <div className="bg-background p-8 rounded-xl shadow-lg text-center">
+        <div className="bg-card p-8 rounded-xl shadow-lg text-center border border-border">
           <h2 className="text-2xl font-bold mb-4">Campaign Not Found</h2>
-          <p className="mb-6">
+          <p className="mb-6 text-muted-foreground">
             The campaign you're looking for doesn't exist or has been removed.
           </p>
           <Button
             onClick={() => router.push("/")}
-            className="bg-background hover:bg-border text-foreground"
+            variant="outline"
           >
             Back to Campaigns
           </Button>
@@ -426,22 +436,22 @@ export default function CampaignDetails() {
     100
   );
 
-  // Dark theme status styles using an accent for active state
+  // Status styles
   const statusBadge =
     campaign.status === 0
-      ? "bg-teal-500 text-primary-foreground" // Active uses an accent
+      ? "bg-primary text-primary-foreground" // Active
       : campaign.status === 1
-      ? "" // Completed
-      : "bg-red-500 text-foreground"; // Failed/Refunded
+        ? "bg-secondary text-secondary-foreground" // Completed
+        : "bg-destructive text-destructive-foreground"; // Failed/Refunded
 
   const statusText =
     campaign.status === 0
       ? "Active"
       : campaign.status === 1
-      ? "Completed"
-      : campaign.status === 2
-      ? "Failed"
-      : "Refunded";
+        ? "Completed"
+        : campaign.status === 2
+          ? "Failed"
+          : "Refunded";
 
   const canRelease =
     campaign.status === 1 &&
@@ -459,7 +469,7 @@ export default function CampaignDetails() {
     refundLoading ||
     !canRefund ||
     (isContributor &&
-    refunded[contributors.indexOf(walletAddress)] !== undefined
+      refunded[contributors.indexOf(walletAddress)] !== undefined
       ? refunded[contributors.indexOf(walletAddress)]
       : false);
 
@@ -481,7 +491,8 @@ export default function CampaignDetails() {
         >
           <Button
             onClick={() => router.push("/")}
-            className="flex items-center gap-2 transition-colors"
+            variant="ghost"
+            className="flex items-center gap-2 transition-colors hover:bg-muted"
           >
             <ArrowLeft size={18} /> Back to Campaigns
           </Button>
@@ -495,175 +506,208 @@ export default function CampaignDetails() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             {/* Left Column - Media */}
             <div className="lg:col-span-2">
-              <Card className="bg-background border-border shadow-xl rounded-xl overflow-hidden">
-                <CardContent className="p-6">
-                  <DynamicCarousel campaign={campaign} />
-                </CardContent>
-              </Card>
+              <div className="rounded-xl p-[2px] bg-gradient-to-tr from-primary to-secondary shadow-sm">
+                <Card className="bg-card border-none shadow-none rounded-xl overflow-hidden">
+                  <CardContent className="p-0">
+                    <DynamicCarousel campaign={campaign} />
+                  </CardContent>
+                </Card>
+              </div>
             </div>
 
             {/* Right Column - Details */}
             <div className="lg:col-span-1">
-              <Card className="bg-background border-border shadow-xl rounded-xl overflow-hidden h-full">
-                <CardHeader className="pb-2">
-                  <div className="flex justify-between items-start mb-2">
-                    <h1 className="text-2xl md:text-3xl font-bold">
-                      {campaign.title}
-                    </h1>
-                    <Badge className={statusBadge}>{statusText}</Badge>
-                  </div>
-                  <div className="flex items-center text-muted-foreground-foreground text-sm mb-4">
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <div
-                            className="flex items-center cursor-pointer"
-                            onClick={() => copyToClipboard(campaign.creator)}
-                          >
-                            <span className="mr-1">Creator:</span>
-                            <span className="text-teal-500">
-                              {campaign.creator.slice(0, 6)}...
-                              {campaign.creator.slice(-4)}
-                            </span>
-                            <Copy
-                              size={14}
-                              className="ml-1 text-muted-foreground-foreground"
-                            />
-                          </div>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <p>Click to copy address</p>
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  </div>
-                </CardHeader>
+              <div className="rounded-xl p-[2px] bg-gradient-to-tr from-primary to-secondary h-full shadow-sm">
+                <Card className="bg-card border-none shadow-none rounded-xl overflow-hidden h-full">
+                  <CardHeader className="pb-4 border-b border-border/50">
+                    <div className="flex justify-between items-start mb-2 gap-2">
+                      <h1 className="text-2xl md:text-3xl font-bold font-outfit leading-tight text-foreground">
+                        {campaign.title}
+                      </h1>
+                      <Badge className={`${statusBadge} whitespace-nowrap`}>{statusText}</Badge>
+                    </div>
+                    <div className="flex items-center text-muted-foreground text-sm gap-2 flex-wrap">
+                      <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20">
+                        {["Health", "Education", "Economy", "Accident", "Other"][campaign.category]}
+                      </Badge>
+                      <TooltipProvider>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <div
+                              className="flex items-center cursor-pointer hover:text-primary transition-colors"
+                              onClick={() => copyToClipboard(campaign.creator)}
+                            >
+                              <span className="mr-1">By</span>
+                              <span className="font-mono font-medium">
+                                {campaign.creator.slice(0, 6)}...
+                                {campaign.creator.slice(-4)}
+                              </span>
+                              <Copy
+                                size={12}
+                                className="ml-1 opacity-70"
+                              />
+                            </div>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            <p>Click to copy creator address</p>
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    </div>
+                  </CardHeader>
 
-                <CardContent className="space-y-6">
-                  <div className="border rounded-lg p-4">
-                    <DescriptionSection description={campaign.description} />
-                  </div>
+                  <CardContent className="space-y-6 pt-6">
+                    <div className="bg-muted/30 rounded-lg p-4 border border-border">
+                      <DescriptionSection description={campaign.description} />
+                    </div>
 
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="border bg-background rounded-lg p-3 flex flex-col items-center">
-                      <TokenETH
-                        className="h-8 w-8 text-teal-500 mb-1"
-                        variant="mono"
-                      />
-                      <p className="text-xs text-muted-foreground">Target</p>
-                      <p className="text-lg font-semibold">
-                        {ethers.formatEther(BigInt(campaign.goal))} ETH
-                      </p>
-                    </div>
-                    <div className="border bg-background rounded-lg p-3 flex flex-col items-center">
-                      <TokenETH
-                        className="h-8 w-8 text-teal-500 mb-1"
-                        variant="mono"
-                      />
-                      <p className="text-xs text-muted-foreground">Raised</p>
-                      <p className="text-lg font-semibold">
-                        {ethers.formatEther(BigInt(campaign.totalFunds))} ETH
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm text-muted-foreground">
-                        Progress
-                      </span>
-                      <span className="text-sm font-medium text-teal-500">
-                        {progress.toFixed(1)}%
-                      </span>
-                    </div>
-                    <div className="w-full border rounded-full h-2.5 overflow-hidden">
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{ width: `${progress}%` }}
-                        transition={{ duration: 1, ease: "easeOut" }}
-                        className="h-full bg-teal-500 rounded-full"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="border bg-background rounded-lg p-3 flex flex-col items-center">
-                      <Calendar className="h-5 w-5 text-teal-500 mb-1" />
-                      <p className="text-xs text-muted-foreground">Deadline</p>
-                      <p className="text-sm font-medium">
-                        {new Date(
-                          campaign.deadline * 1000
-                        ).toLocaleDateString()}
-                      </p>
-                    </div>
-                    <div className="border bg-background rounded-lg p-3 flex flex-col items-center">
-                      <Clock className="h-5 w-5 text-teal-500 mb-1" />
-                      <p className="text-xs text-muted-foreground">Time Left</p>
-                      <p className="text-sm font-medium">
-                        {campaign.status === 0
-                          ? `${daysLeft}d ${hoursLeft}h`
-                          : "Ended"}
-                      </p>
-                    </div>
-                  </div>
-
-                  {campaign.status === 0 && (
-                    <form onSubmit={contribute} className="space-y-3">
-                      <div className="flex space-x-2">
-                        <Input
-                          type="number"
-                          step="0.01"
-                          min={0}
-                          value={contribution}
-                          onChange={(e) => {
-                            const inputValue = Number.parseFloat(
-                              e.target.value
-                            );
-                            if (inputValue >= 0 || e.target.value === "") {
-                              setContribution(e.target.value);
-                            }
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "-" || e.key === "e") {
-                              e.preventDefault();
-                            }
-                          }}
-                          placeholder="Enter amount in ETH"
-                          className="flex-1 bg-background border-border text-foreground focus:ring-teal-500 focus:border-teal-500"
-                          required
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="bg-muted/10 border border-border rounded-lg p-3 flex flex-col items-center">
+                        <TokenETH
+                          className="h-8 w-8 text-primary mb-1"
+                          variant="mono"
                         />
-                        <Button
-                          type="submit"
-                          disabled={contributeDisabled}
-                          className="disabled:opacity-50 transition-colors"
-                        >
-                          {contributeLoading ? "Contributing..." : "Contribute"}
-                        </Button>
+                        <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Target</p>
+                        <p className="text-lg font-bold text-foreground">
+                          {ethers.formatEther(BigInt(campaign.goal))} ETH
+                        </p>
                       </div>
-                    </form>
-                  )}
+                      <div className="bg-muted/10 border border-border rounded-lg p-3 flex flex-col items-center">
+                        <TokenETH
+                          className="h-8 w-8 text-secondary mb-1"
+                          variant="mono"
+                        />
+                        <p className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Raised</p>
+                        <p className="text-lg font-bold text-foreground">
+                          {ethers.formatEther(BigInt(campaign.totalFunds))} ETH
+                        </p>
+                      </div>
+                    </div>
 
-                  {canRelease && (
-                    <Button
-                      onClick={releaseFunds}
-                      disabled={releaseDisabled}
-                      className="w-full disabled:opacity-50 transition-colors"
-                    >
-                      {releaseLoading ? "Releasing..." : "Release Funds"}
-                    </Button>
-                  )}
+                    {/* Campaign Info */}
+                    <div className="bg-card border border-border rounded-lg p-4 shadow-sm">
+                      <h3 className="text-sm font-semibold mb-3 border-b border-border pb-2">Campaign Details</h3>
+                      <div className="space-y-2 text-sm">
+                        <div className="flex justify-between items-center"><span className="text-muted-foreground">Deadline</span><span className="font-medium">{new Date(campaign.deadline * 1000).toLocaleDateString()}</span></div>
+                        <div className="flex justify-between items-center"><span className="text-muted-foreground">Goal</span><span className="font-medium">{ethers.formatEther(BigInt(campaign.goal))} ETH</span></div>
+                        <div className="flex justify-between items-center"><span className="text-muted-foreground">Escrow</span>
+                          <TooltipProvider>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <span className="font-mono text-xs cursor-pointer hover:text-primary truncate max-w-[100px]" onClick={() => copyToClipboard(campaign.escrow)}>{campaign.escrow}</span>
+                              </TooltipTrigger>
+                              <TooltipContent><p>Escrow Address</p></TooltipContent>
+                            </Tooltip>
+                          </TooltipProvider>
+                        </div>
+                      </div>
+                    </div>
 
-                  {canRefund && (
-                    <Button
-                      onClick={refund}
-                      disabled={refundDisabled}
-                      className="w-full bg-destructive hover:bg-destructive text-destructive-foreground disabled:opacity-50 transition-colors"
-                    >
-                      {refundLoading ? "Refunding..." : "Request Refund"}
-                    </Button>
-                  )}
-                </CardContent>
-              </Card>
+                    <div className="space-y-2">
+                      <div className="flex justify-between items-center">
+                        <span className="text-sm font-medium text-muted-foreground">
+                          Fundraising Progress
+                        </span>
+                        <span className="text-sm font-bold text-primary">
+                          {progress.toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="w-full bg-muted rounded-full h-3 overflow-hidden">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{ width: `${progress}%` }}
+                          transition={{ duration: 1, ease: "easeOut" }}
+                          className="h-full bg-primary rounded-full"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="bg-muted/20 rounded-lg p-3 flex items-center gap-3 border border-border">
+                        <Calendar className="h-5 w-5 text-primary" />
+                        <div>
+                          <p className="text-[10px] text-muted-foreground uppercase font-bold">End Date</p>
+                          <p className="text-xs font-medium">
+                            {new Date(
+                              campaign.deadline * 1000
+                            ).toLocaleDateString()}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="bg-muted/20 rounded-lg p-3 flex items-center gap-3 border border-border">
+                        <Clock className="h-5 w-5 text-orange-500" />
+                        <div>
+                          <p className="text-[10px] text-muted-foreground uppercase font-bold">Time Left</p>
+                          <p className="text-xs font-medium">
+                            {campaign.status === 0
+                              ? `${daysLeft}d ${hoursLeft}h`
+                              : "Ended"}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {campaign.status === 0 && (
+                      <form onSubmit={contribute} className="space-y-3 pt-2">
+                        <div className="flex flex-col gap-3">
+                          <Input
+                            type="text"
+                            value={contributorName}
+                            onChange={(e) => setContributorName(e.target.value)}
+                            placeholder="Your Name (Optional)"
+                            className="bg-background border-input focus:ring-primary/20"
+                          />
+                          <div className="flex gap-2">
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min={0}
+                              value={contribution}
+                              onChange={(e) => {
+                                const val = parseFloat(e.target.value);
+                                if (val >= 0 || e.target.value === "") setContribution(e.target.value);
+                              }}
+                              onKeyDown={(e) => ["-", "e"].includes(e.key) && e.preventDefault()}
+                              placeholder="Amount (ETH)"
+                              className="bg-background border-input focus:ring-primary/20 font-mono"
+                              required
+                            />
+                            <Button
+                              type="submit"
+                              disabled={contributeDisabled}
+                              className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold px-6 shadow-sm"
+                            >
+                              {contributeLoading ? "Processing..." : "Donate"}
+                            </Button>
+                          </div>
+                        </div>
+                      </form>
+                    )}
+
+                    {canRelease && (
+                      <Button
+                        onClick={releaseFunds}
+                        disabled={releaseDisabled}
+                        variant="outline"
+                        className="w-full border-primary/20 hover:bg-primary/5 text-primary"
+                      >
+                        {releaseLoading ? "Releasing..." : "Release Funds"}
+                      </Button>
+                    )}
+
+                    {canRefund && (
+                      <Button
+                        onClick={refund}
+                        disabled={refundDisabled}
+                        variant="destructive"
+                        className="w-full"
+                      >
+                        {refundLoading ? "Refunding..." : "Request Refund"}
+                      </Button>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
             </div>
           </div>
 
@@ -672,18 +716,18 @@ export default function CampaignDetails() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.3 }}
-            className="mt-8"
+            className="mt-12"
           >
-            <Card className="bg-background border-border shadow-xl rounded-xl overflow-hidden">
-              <CardHeader className="border-b border-border">
-                <div className="flex items-center">
-                  <Users className="h-5 w-5 text-foreground mr-2" />
-                  <h2 className="text-xl font-semibold">Contributors</h2>
+            <Card className="bg-card border-border shadow-sm rounded-xl overflow-hidden">
+              <CardHeader className="border-b border-border bg-muted/20">
+                <div className="flex items-center gap-2">
+                  <Users className="h-5 w-5 text-primary" />
+                  <h2 className="text-xl font-bold font-outfit">Community Contributors</h2>
                 </div>
               </CardHeader>
               <CardContent className="p-6">
                 {contributors.length > 0 ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {contributors.map((contributor: string, index: number) => (
                       <motion.div
                         key={contributor}
@@ -691,43 +735,30 @@ export default function CampaignDetails() {
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ duration: 0.3, delay: index * 0.05 }}
                       >
-                        <div className="bg-background rounded-lg p-4 border border-border hover:border-teal-500 transition-colors">
-                          <div className="flex justify-between items-center mb-2">
-                            <div className="flex items-center">
-                              <div className="w-2 h-2 rounded-full bg-teal-500 mr-2"></div>
-                              <span className="text-sm font-medium text-foreground">
-                                {ethers.formatEther(
-                                  BigInt(contributions[index] || "0")
-                                )}{" "}
-                                ETH
+                        <div className="bg-background rounded-lg p-4 border border-border hover:border-primary/50 transition-colors shadow-sm flex flex-col gap-2">
+                          <div className="flex justify-between items-center">
+                            <div className="flex items-center gap-2">
+                              <div className="w-2 h-2 rounded-full bg-primary animate-pulse"></div>
+                              <span className="text-sm font-bold text-foreground font-mono">
+                                {ethers.formatEther(BigInt(contributions[index] || "0"))} ETH
                               </span>
                             </div>
                             {refunded[index] && (
-                              <Badge
-                                variant="outline"
-                                className="bg-background text-muted-foreground border-border"
-                              >
-                                Refunded
-                              </Badge>
+                              <Badge variant="secondary" className="text-[10px]">Refunded</Badge>
                             )}
                           </div>
-                          <div className="flex items-center justify-between">
-                            <div
-                              className="truncate text-sm text-muted-foreground max-w-[70%]"
-                              title={contributor}
-                            >
+
+                          <div className="flex items-center justify-between pt-2 border-t border-border/50">
+                            <div className="truncate text-xs text-muted-foreground font-mono max-w-[70%]" title={contributor}>
                               {contributor}
                             </div>
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 rounded-full hover:bg-border"
+                              className="h-6 w-6 rounded-full hover:bg-muted"
                               onClick={() => copyToClipboard(contributor)}
                             >
-                              <Copy
-                                size={14}
-                                className="text-muted-foreground"
-                              />
+                              <Copy size={12} className="text-muted-foreground" />
                             </Button>
                           </div>
                         </div>
@@ -735,11 +766,10 @@ export default function CampaignDetails() {
                     ))}
                   </div>
                 ) : (
-                  <div className="text-center py-8">
-                    <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                    <p className="text-muted-foreground">
-                      No contributors yet. Be the first to support this
-                      campaign!
+                  <div className="text-center py-12 bg-muted/10 rounded-xl border border-dashed border-border">
+                    <Heart className="h-12 w-12 text-muted-foreground/30 mx-auto mb-3" />
+                    <p className="text-muted-foreground font-medium">
+                      No contributors yet. <br />Be the first to spark change!
                     </p>
                   </div>
                 )}
@@ -754,82 +784,55 @@ export default function CampaignDetails() {
             transition={{ duration: 0.5, delay: 0.4 }}
             className="mt-8"
           >
-            <Card className="bg-background border-border shadow-xl rounded-xl overflow-hidden">
-              <CardHeader className="border-b border-border">
-                <div className="flex items-center">
-                  <Shield className="h-5 w-5 text-foreground mr-2" />
-                  <h2 className="text-xl font-semibold">Escrow Information</h2>
-                </div>
-              </CardHeader>
-              <CardContent className="p-6">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="border bg-background rounded-lg p-4">
-                    <div className="flex items-center mb-2">
-                      <Info className="h-4 w-4 text-foreground mr-2" />
-                      <span className="text-sm font-medium">
-                        Escrow Address
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <div
-                        className="truncate text-sm text-muted-foreground"
-                        title={campaign.escrow}
-                      >
-                        {campaign.escrow}
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 rounded-full hover:bg-border"
-                        onClick={() => copyToClipboard(campaign.escrow)}
-                      >
-                        <Copy size={14} className="text-muted-foreground" />
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="border bg-background rounded-lg p-4">
-                    <div className="flex items-center mb-2">
-                      <TokenETH
-                        className="h-4 w-4 text-foreground mr-2"
-                        variant="mono"
-                      />
-                      <span className="text-sm font-medium">
-                        Escrow Balance
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-2xl font-bold text-foreground">
-                        {escrowBalance} ETH
-                      </span>
-                      <TooltipProvider>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 rounded-full hover:bg-border"
-                            >
-                              <Info
-                                size={14}
-                                className="text-muted-foreground"
-                              />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent className="bg-background border-border text-foreground">
-                            <p>
-                              Current balance held in escrow for this campaign
-                            </p>
-                          </TooltipContent>
-                        </Tooltip>
-                      </TooltipProvider>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+            {/* Optional: Add Escrow Details here if needed, or keep it minimal as handled in the main card */}
           </motion.div>
         </motion.div>
       </div>
+
+      {showSuccess && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+          <motion.div
+            initial={{ scale: 0.9, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ duration: 0.25 }}
+            className="bg-card text-card-foreground rounded-2xl shadow-2xl border border-border w-[90%] max-w-md p-6"
+          >
+            <div className="flex items-center mb-4">
+              <div className="h-12 w-12 rounded-full bg-primary/20 flex items-center justify-center mr-4">
+                <ShieldCheck className="h-6 w-6 text-primary" />
+              </div>
+              <div>
+                <h3 className="text-xl font-bold font-outfit">Donation Successful!</h3>
+                <p className="text-sm text-muted-foreground">Your impact has been recorded.</p>
+              </div>
+            </div>
+
+            <div className="text-sm bg-muted/30 border border-border rounded-xl p-4 mb-6 space-y-2">
+              <div className="flex justify-between"><span className="text-muted-foreground">Campaign</span><span className="font-semibold text-right truncate w-40">{campaign?.title}</span></div>
+              {contributorName && (
+                <div className="flex justify-between"><span className="text-muted-foreground">Donor</span><span className="font-medium">{contributorName}</span></div>
+              )}
+              <div className="flex justify-between"><span className="text-muted-foreground">Amount</span><span className="font-bold text-primary">{contribution || contributions.find((c) => c) ? ethers.formatEther(BigInt(contributions.find((c) => c) || "0")) : "—"} ETH</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Tx Hash</span><span className="font-mono text-xs truncate max-w-[120px] bg-background px-1 rounded border border-border" title={lastTxHash}>{lastTxHash}</span></div>
+            </div>
+
+            <div className="flex gap-3 justify-end">
+              <Button variant="outline" onClick={() => setShowSuccess(false)}>Close</Button>
+              <Button className="bg-primary text-primary-foreground hover:bg-primary/90" onClick={() => {
+                try {
+                  const w = window.open('', '_blank', 'width=800,height=900');
+                  if (w) {
+                    const now = new Date();
+                    w.document.open();
+                    w.document.write(`<!doctype html><html><head><title>Donation Receipt</title><style>body{font-family:'Segoe UI',system-ui,sans-serif;padding:40px;color:#1e293b;line-height:1.5}.card{border:1px solid #e2e8f0;border-radius:16px;padding:32px;max-width:600px;margin:0 auto;box-shadow:0 10px 15px -3px rgba(0,0,0,0.1)}.header{text-align:center;margin-bottom:32px;border-bottom:1px solid #e2e8f0;padding-bottom:16px}.header h1{color:#0f172a;margin:0;font-size:24px}.row{display:flex;justify-content:space-between;margin:12px 0;padding:8px 0;border-bottom:1px dashed #e2e8f0}.label{color:#64748b;font-weight:500}.val{font-weight:600;color:#0f172a}.val.highlight{color:#10b981}.footer{margin-top:32px;text-align:center;font-size:12px;color:#94a3b8}</style></head><body><div class="card"><div class="header"><h1>Donation Receipt</h1><p>CrowdFundX Charity</p></div><div class="row"><div class="label">Campaign</div><div class="val">${campaign?.title || ''}</div></div>${contributorName ? `<div class="row"><div class="label">Donor Name</div><div class="val">${contributorName}</div></div>` : ''}<div class="row"><div class="label">Amount</div><div class="val highlight">${contribution || ''} ETH</div></div><div class="row"><div class="label">Date</div><div class="val">${now.toLocaleDateString()} ${now.toLocaleTimeString()}</div></div><div class="row"><div class="label">Transaction ID</div><div class="val" style="font-family:monospace;font-size:11px">${lastTxHash}</div></div><div class="footer">Thank you for your generosity. Using blockchain for transparent giving.</div></div><script>window.print();window.onafterprint=()=>window.close();</script></body></html>`);
+                    w.document.close();
+                  }
+                } catch (e) { }
+              }}>Print Receipt</Button>
+            </div>
+          </motion.div>
+        </div>
+      )}
     </div>
   );
 }

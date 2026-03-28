@@ -5,6 +5,7 @@ import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 contract Crowdfunding is ReentrancyGuard {
     enum CampaignStatus { Active, Completed, Failed, Refunded }
+    enum Category { Health, Education, Economy, Accident, Other }
 
     struct Campaign {
         address creator;
@@ -15,6 +16,7 @@ contract Crowdfunding is ReentrancyGuard {
         uint256 totalFunds;
         CampaignStatus status;
         bool fundsReleased;
+        Category category;
         string[] mediaHashes;   // Added for IPFS hashes of media files
         mapping(address => uint256) contributions;
         mapping(address => bool) refunded;
@@ -62,10 +64,12 @@ contract Crowdfunding is ReentrancyGuard {
         string memory _description,
         uint256 _goal,
         uint256 _duration,
+        Category _category,
         string[] memory _mediaHashes
     ) external {
         require(_goal > 0, "Goal must be greater than 0");
         require(_duration > 0, "Duration must be greater than 0");
+        require(uint256(_category) <= uint256(Category.Other), "Invalid category");
 
         uint256 campaignId = campaignCount++;
         Campaign storage campaign = campaigns[campaignId];
@@ -76,6 +80,7 @@ contract Crowdfunding is ReentrancyGuard {
         campaign.deadline = block.timestamp + _duration;
         campaign.status = CampaignStatus.Active;
         campaign.fundsReleased = false;
+        campaign.category = _category;
         campaign.mediaHashes = _mediaHashes; // Store IPFS hashes
         campaign.escrow = address(new Escrow());
 
@@ -94,6 +99,7 @@ contract Crowdfunding is ReentrancyGuard {
         uint256 totalFunds,
         CampaignStatus status,
         bool fundsReleased,
+        Category category,
         string[] memory mediaHashes,
         address escrow
     ) {
@@ -107,6 +113,7 @@ contract Crowdfunding is ReentrancyGuard {
             campaign.totalFunds,
             campaign.status,
             campaign.fundsReleased,
+            campaign.category,
             campaign.mediaHashes,
             campaign.escrow
         );

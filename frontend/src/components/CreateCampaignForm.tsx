@@ -16,7 +16,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { getContract } from "@/lib/contract";
 import { ethers } from "ethers";
-import { CloudUpload, Video } from "lucide-react";
+import { CloudUpload, Video, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -25,6 +25,7 @@ export default function CreateCampaignSheet() {
   const [description, setDescription] = useState<string>("");
   const [goal, setGoal] = useState<string>("");
   const [duration, setDuration] = useState<string>("");
+  const [category, setCategory] = useState<string>("Health");
   const [files, setFiles] = useState<File[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
@@ -88,13 +89,18 @@ export default function CreateCampaignSheet() {
     setLoading(true);
     try {
       const mediaHashes = await uploadFilesToPinata(files);
+
+      // Duration in seconds as expected by the contract
       const durationInSeconds = Number(duration) * 24 * 60 * 60;
+
       const contract = await getContract();
+      const categoryIndex = ["Health", "Education", "Economy", "Accident", "Other"].indexOf(category);
       const tx = await contract.createCampaign(
         title,
         description,
         ethers.parseEther(goal),
         durationInSeconds,
+        categoryIndex,
         mediaHashes
       );
       await tx.wait();
@@ -117,6 +123,7 @@ export default function CreateCampaignSheet() {
     setDescription("");
     setGoal("");
     setDuration("");
+    setCategory("Health");
     setFiles([]);
   };
 
@@ -141,141 +148,171 @@ export default function CreateCampaignSheet() {
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button className="flex items-center gap-2 bg-white text-black hover:bg-gray-200 transition-colors">
-          <CloudUpload className="h-4 w-4" /> Add New Campaign
+        <Button className="h-14 px-8 text-lg rounded-full bg-foreground text-background hover:bg-foreground/90 transition-transform hover:scale-105 active:scale-95 shadow-lg flex items-center gap-2">
+          <Sparkles className="h-4 w-4" /> Start Your Journey
         </Button>
       </SheetTrigger>
-      <SheetContent className="w-full sm:max-w-md md:max-w-xl lg:max-w-2xl xl:max-w-4xl bg-[#0A0A0A] text-white border-[#333333] overflow-y-auto">
-        <SheetHeader className="mb-6">
-          <SheetTitle className="text-3xl font-bold text-white">
-            Create Campaign
+      <SheetContent className="w-full sm:max-w-md md:max-w-xl lg:max-w-2xl xl:max-w-3xl bg-background text-foreground border-border overflow-y-auto shadow-2xl">
+        <SheetHeader className="mb-6 pt-6">
+          <SheetTitle className="text-3xl font-bold font-outfit text-foreground">
+            Start a Fundraiser
           </SheetTitle>
-          <SheetDescription className="text-[#A0A0A0]">
-            Fill in the details to create your crowdfunding campaign
+          <SheetDescription className="text-muted-foreground text-base">
+            Share your story and raise funds for what matters.
           </SheetDescription>
         </SheetHeader>
 
-        <div className="space-y-6">
-          <div className="space-y-2">
-            <Label htmlFor="title" className="text-white">
-              Title
-            </Label>
-            <Input
-              id="title"
-              type="text"
-              placeholder="Campaign Title"
-              className="bg-[#0A0A0A] border border-[#333333] text-white focus:ring-2 focus:ring-white"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </div>
+        <div className="space-y-6 pb-6">
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-2">
+                <Label htmlFor="title" className="text-foreground font-medium">
+                  Campaign Title
+                </Label>
+                <Input
+                  id="title"
+                  type="text"
+                  placeholder="e.g. Help build a community school"
+                  className="bg-background border-input text-foreground focus:ring-2 focus:ring-primary/20 transition-all font-outfit"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="category" className="text-foreground font-medium">
+                  Category
+                </Label>
+                <select
+                  id="category"
+                  className="w-full h-10 px-3 py-2 bg-background border border-input rounded-md text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                >
+                  <option>Health</option>
+                  <option>Education</option>
+                  <option>Economy</option>
+                  <option>Accident</option>
+                  <option>Other</option>
+                </select>
+              </div>
+            </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="goal" className="text-white">
-              Goal (in ETH)
-            </Label>
-            <Input
-              id="goal"
-              type="text"
-              inputMode="decimal"
-              placeholder="0.0"
-              className="bg-[#0A0A0A] border border-[#333333] text-white focus:ring-2 focus:ring-white"
-              value={goal}
-              onChange={(e) => handleNumberInput(e, setGoal)}
-            />
-          </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-2">
+                <Label htmlFor="goal" className="text-foreground font-medium">
+                  Goal Target (ETH)
+                </Label>
+                <div className="relative">
+                  <Input
+                    id="goal"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    className="bg-background border-input text-foreground focus:ring-2 focus:ring-primary/20 font-mono pl-8"
+                    value={goal}
+                    onChange={(e) => handleNumberInput(e, setGoal)}
+                  />
+                  <span className="absolute left-3 top-2.5 text-muted-foreground text-sm font-semibold">Ξ</span>
+                </div>
+              </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="duration" className="text-white">
-              Duration (in days)
-            </Label>
-            <Input
-              id="duration"
-              type="text"
-              inputMode="numeric"
-              placeholder="30"
-              className="bg-[#0A0A0A] border border-[#333333] text-white focus:ring-2 focus:ring-white"
-              value={duration}
-              onChange={(e: any) => handleNumberInput(e, setDuration)}
-            />
-          </div>
+              <div className="space-y-2">
+                <Label htmlFor="duration" className="text-foreground font-medium">
+                  Duration (Days)
+                </Label>
+                <Input
+                  id="duration"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="30"
+                  className="bg-background border-input text-foreground focus:ring-2 focus:ring-primary/20 font-mono"
+                  value={duration}
+                  onChange={(e: any) => handleNumberInput(e, setDuration)}
+                />
+              </div>
+            </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="description" className="text-white">
-              Description
-            </Label>
-            <Textarea
-              id="description"
-              placeholder="Describe your campaign"
-              className="min-h-[120px] bg-[#0A0A0A] border border-[#333333] text-white focus:ring-2 focus:ring-white resize-none"
-              value={description}
-              onChange={(e: any) => setDescription(e.target.value)}
-            />
-          </div>
-
-          {/* File Upload Area */}
-          <div className="space-y-2">
-            <Label className="text-white">Media Files</Label>
-            <div
-              className="w-full p-6 border-2 border-dashed border-[#333333] rounded-lg bg-[#0A0A0A] flex flex-col items-center justify-center cursor-pointer hover:bg-[#1A1A1A] transition"
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={handleDrop}
-            >
-              <input
-                type="file"
-                multiple
-                accept="image/*, video/*"
-                className="hidden"
-                id="fileUpload"
-                onChange={handleFileChange}
+            <div className="space-y-2">
+              <Label htmlFor="description" className="text-foreground font-medium">
+                Story
+              </Label>
+              <Textarea
+                id="description"
+                placeholder="Tell your story... Why is this cause important?"
+                className="min-h-[150px] bg-background border-input text-foreground focus:ring-2 focus:ring-primary/20 resize-none leading-relaxed"
+                value={description}
+                onChange={(e: any) => setDescription(e.target.value)}
               />
-              <label
-                htmlFor="fileUpload"
-                className="text-center text-[#A0A0A0] cursor-pointer"
+            </div>
+
+            {/* File Upload Area */}
+            <div className="space-y-2">
+              <Label className="text-foreground font-medium">Campaign Media</Label>
+              <div
+                className="w-full p-8 border-2 border-dashed border-muted-foreground/20 rounded-xl bg-muted/5 flex flex-col items-center justify-center cursor-pointer hover:bg-muted/10 transition-colors group"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={handleDrop}
               >
-                <CloudUpload className="w-10 h-10 mx-auto mb-3 text-white" />
-                <p>
-                  Drag & drop files here or{" "}
-                  <span className="text-white underline">click to upload</span>
-                </p>
-              </label>
+                <input
+                  type="file"
+                  multiple
+                  accept="image/*, video/*"
+                  className="hidden"
+                  id="fileUpload"
+                  onChange={handleFileChange}
+                />
+                <label
+                  htmlFor="fileUpload"
+                  className="text-center cursor-pointer flex flex-col items-center"
+                >
+                  <div className="bg-background p-3 rounded-full shadow-sm mb-3 group-hover:scale-110 transition-transform">
+                    <CloudUpload className="w-6 h-6 text-primary" />
+                  </div>
+                  <p className="text-sm font-medium text-foreground">
+                    Click to upload or drag and drop
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    SVG, PNG, JPG or GIF (max. 800x400px)
+                  </p>
+                </label>
+              </div>
             </div>
           </div>
 
           {/* File Previews */}
           {files.length > 0 && (
-            <div className="space-y-2">
+            <div className="space-y-3">
               <div className="flex justify-between items-center">
-                <Label className="text-white">
+                <Label className="text-muted-foreground text-xs uppercase tracking-wider font-semibold">
                   Selected Files ({files.length})
                 </Label>
                 <Button
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
                   onClick={clearFiles}
-                  className="text-black/50 border-white hover:bg-white hover:text-black"
+                  className="text-destructive hover:bg-destructive/10 h-8 px-2 text-xs"
                 >
                   Clear All
                 </Button>
               </div>
-              <div className="flex flex-wrap gap-3 max-h-[200px] overflow-y-auto p-2">
+              <div className="flex flex-wrap gap-3 max-h-[200px] overflow-y-auto p-1">
                 {files.map((file, index) => {
                   const isImage = file.type.startsWith("image/");
                   return (
                     <div
                       key={index}
-                      className="flex flex-col items-center bg-[#0A0A0A] p-2 rounded-lg border border-[#333333]"
+                      className="relative group flex flex-col items-center bg-card p-1 rounded-lg border border-border shadow-sm overflow-hidden"
                     >
                       {isImage ? (
                         <img
                           src={URL.createObjectURL(file) || "/placeholder.svg"}
                           alt={file.name}
-                          className="w-20 h-20 object-cover rounded"
+                          className="w-20 h-20 object-cover rounded-md"
                         />
                       ) : (
-                        <div className="w-20 h-20 flex flex-col items-center justify-center">
-                          <Video className="w-6 h-6 text-white" />
-                          <p className="text-xs text-center text-white mt-1 truncate max-w-[80px]">
+                        <div className="w-20 h-20 flex flex-col items-center justify-center bg-muted rounded-md">
+                          <Video className="w-6 h-6 text-muted-foreground" />
+                          <p className="text-[10px] text-center text-muted-foreground mt-1 truncate max-w-[70px] px-1">
                             {file.name}
                           </p>
                         </div>
@@ -288,13 +325,20 @@ export default function CreateCampaignSheet() {
           )}
 
           {/* Submit Button */}
-          <div className="flex justify-end pt-4">
+          <div className="flex justify-end pt-4 border-t border-border">
             <Button
               onClick={handleSubmit}
               disabled={loading}
-              className="px-6 py-2 bg-[#333333] text-white hover:bg-[#4D4D4D] rounded-lg font-semibold transition"
+              className="w-full sm:w-auto px-8 py-6 text-lg bg-primary hover:bg-primary/90 text-primary-foreground rounded-full font-bold shadow-lg shadow-primary/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
             >
-              {loading ? "Creating..." : "Create Campaign"}
+              {loading ? (
+                <span className="flex items-center gap-2">
+                  <span className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></span>
+                  Launching...
+                </span>
+              ) : (
+                "Launch Campaign"
+              )}
             </Button>
           </div>
         </div>

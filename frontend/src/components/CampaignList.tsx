@@ -2,7 +2,7 @@
 import { getContract } from "@/lib/contract";
 import type React from "react";
 
-import { motion } from "framer-motion";
+import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import CampaignCard from "./CampaignCard";
 
@@ -15,6 +15,7 @@ interface Campaign {
   deadline: number;
   totalFunds: string;
   status: number;
+  category: number;
   mediaHashes: string[];
 }
 
@@ -22,15 +23,24 @@ const CampaignList: React.FC = () => {
   const [ongoingCampaigns, setOngoingCampaigns] = useState<Campaign[]>([]);
   const [pastCampaigns, setPastCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(true);
+  const [categoryFilter, setCategoryFilter] = useState<string>("All");
 
   const fetchData = async () => {
     try {
+      // Fetch verified IDs first
+      const kycRes = await fetch("/api/kyc");
+      const kycData = await kycRes.json();
+      const verifiedIds = kycData.verifiedCampaigns || [];
+
       const contract = await getContract();
       const campaignCount = Number(await contract.campaignCount());
       const ongoing: Campaign[] = [];
       const past: Campaign[] = [];
 
       for (let i = 0; i < campaignCount; i++) {
+        // Skip if not verified
+        if (!verifiedIds.includes(i)) continue;
+
         const campaign = await contract.getCampaign(i);
         const campaignData: Campaign = {
           campaignId: i,
@@ -41,7 +51,9 @@ const CampaignList: React.FC = () => {
           deadline: Number(campaign[4]),
           totalFunds: campaign[5].toString(),
           status: Number(campaign[6]),
-          mediaHashes: campaign[8],
+          // fundsReleased: campaign[7]
+          category: Number(campaign[8]),
+          mediaHashes: campaign[9],
         };
 
         if (campaignData.status === 0) {
@@ -89,7 +101,7 @@ const CampaignList: React.FC = () => {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-32 w-32 border-t-2 border-b-2 border-teal-500"></div>
+        <div className="animate-spin rounded-full h-32 w-32 border-t-2 border-b-2 border-primary"></div>
       </div>
     );
   }
@@ -113,54 +125,93 @@ const CampaignList: React.FC = () => {
   };
 
   return (
-    <div className="p-4 space-y-8">
+    <div className="p-4 space-y-12">
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-card p-4 rounded-xl shadow-sm border border-border">
+        <label className="text-foreground font-semibold font-outfit text-lg">
+          Filter Causes that Matter to You:
+        </label>
+        <select
+          className="bg-background text-foreground border border-input rounded-lg px-4 py-2 focus:ring-2 focus:ring-primary focus:outline-none transition-shadow"
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+        >
+          <option>All</option>
+          <option>Health</option>
+          <option>Education</option>
+          <option>Economy</option>
+          <option>Accident</option>
+          <option>Other</option>
+        </select>
+      </div>
+
       <section>
-        <h2 className="text-3xl font-bold text-white font-geist mb-6 relative">
-          Ongoing Campaigns
-          <span className="absolute bottom-0 left-0 w-20 h-1 bg-teal-500"></span>
-        </h2>
+        <div className="flex items-center gap-3 mb-8">
+          <h2 className="text-3xl font-bold text-foreground font-outfit">
+            Ongoing Campaigns
+          </h2>
+          <div className="h-1 flex-grow bg-gradient-to-r from-primary/30 to-transparent rounded-full ml-4"></div>
+        </div>
+
         {ongoingCampaigns.length > 0 ? (
           <motion.div
-            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
             variants={containerVariants}
             initial="hidden"
             animate="visible"
           >
-            {ongoingCampaigns.map((campaign) => (
-              <motion.div key={campaign.campaignId} variants={itemVariants}>
-                <CampaignCard {...campaign} />
-              </motion.div>
-            ))}
+            {ongoingCampaigns
+              .filter((c) => {
+                if (categoryFilter === "All") return true;
+                const idx = ["Health", "Education", "Economy", "Accident", "Other"].indexOf(categoryFilter);
+                return c.category === idx;
+              })
+              .map((campaign) => (
+                <motion.div key={campaign.campaignId} variants={itemVariants} className="h-full">
+                  <CampaignCard {...campaign} />
+                </motion.div>
+              ))}
           </motion.div>
         ) : (
-          <p className="text-center text-gray-400 font-geist text-lg">
-            No ongoing campaigns found.
-          </p>
+          <div className="text-center py-12 bg-muted/30 rounded-xl border border-dashed border-muted-foreground/20">
+            <p className="text-muted-foreground font-outfit text-lg">
+              No ongoing campaigns found at the moment.
+            </p>
+          </div>
         )}
       </section>
 
       <section>
-        <h2 className="text-3xl font-bold text-white font-geist mb-6 relative">
-          Past Campaigns
-          <span className="absolute bottom-0 left-0 w-20 h-1 bg-teal-500"></span>
-        </h2>
+        <div className="flex items-center gap-3 mb-8">
+          <h2 className="text-3xl font-bold text-foreground/80 font-outfit">
+            Past Campaigns
+          </h2>
+          <div className="h-1 flex-grow bg-gradient-to-r from-muted to-transparent rounded-full ml-4"></div>
+        </div>
         {pastCampaigns.length > 0 ? (
           <motion.div
-            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
             variants={containerVariants}
             initial="hidden"
             animate="visible"
           >
-            {pastCampaigns.map((campaign) => (
-              <motion.div key={campaign.campaignId} variants={itemVariants}>
-                <CampaignCard {...campaign} />
-              </motion.div>
-            ))}
+            {pastCampaigns
+              .filter((c) => {
+                if (categoryFilter === "All") return true;
+                const idx = ["Health", "Education", "Economy", "Accident", "Other"].indexOf(categoryFilter);
+                return c.category === idx;
+              })
+              .map((campaign) => (
+                <motion.div key={campaign.campaignId} variants={itemVariants} className="h-full">
+                  <CampaignCard {...campaign} />
+                </motion.div>
+              ))}
           </motion.div>
         ) : (
-          <p className="text-center text-gray-400 font-geist text-lg">
-            No past campaigns found.
-          </p>
+          <div className="text-center py-12">
+            <p className="text-muted-foreground/60 font-outfit">
+              No past campaigns history.
+            </p>
+          </div>
         )}
       </section>
     </div>
