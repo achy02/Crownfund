@@ -6,7 +6,7 @@ import HowItWorks from "@/components/HowItWorks";
 import { Button } from "@/components/ui/button";
 import { connectWallet } from "@/lib/contract";
 import { AnimatePresence, motion } from "motion/react";
-import { Heart, Loader2, Globe, ShieldCheck } from "lucide-react";
+import { Heart, Loader2, Globe, ShieldCheck, LayoutDashboard } from "lucide-react";
 import Image from "next/image";
 import type React from "react";
 import { useEffect, useState } from "react";
@@ -170,7 +170,7 @@ const App: React.FC = () => {
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ delay: 0.2, duration: 0.5 }}
-            className="flex flex-col sm:flex-row items-center justify-center gap-4"
+            className="flex flex-col sm:flex-row items-center justify-center gap-4 flex-wrap"
           >
             {walletAddress ? (
               <CreateCampaignSheet />
@@ -182,6 +182,16 @@ const App: React.FC = () => {
                 Start Your Journey
               </Button>
             )}
+            <Button
+              variant="outline"
+              className="h-14 px-8 text-lg rounded-full border-2 border-border hover:bg-secondary/5 text-foreground hover:text-primary transition-colors shadow-sm inline-flex items-center gap-2"
+              asChild
+            >
+              <Link href="/dashboard">
+                <LayoutDashboard className="h-5 w-5" />
+                Dashboard
+              </Link>
+            </Button>
             <HowItWorks />
           </motion.div>
 

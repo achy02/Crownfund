@@ -2,7 +2,16 @@
 
 import type React from "react";
 
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -14,21 +23,28 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
-import { getContract } from "@/lib/contract";
+import {
+  CROWDFUNDING_CONTRACT_ADDRESS,
+  getContract,
+} from "@/lib/contract";
 import { ethers } from "ethers";
 import { CloudUpload, Video, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 export default function CreateCampaignSheet() {
+  const router = useRouter();
   const [title, setTitle] = useState<string>("");
   const [description, setDescription] = useState<string>("");
   const [goal, setGoal] = useState<string>("");
   const [duration, setDuration] = useState<string>("");
   const [category, setCategory] = useState<string>("Health");
   const [files, setFiles] = useState<File[]>([]);
+  const [aadharFile, setAadharFile] = useState<File | null>(null);
+  const [legitimacyFile, setLegitimacyFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
+  const [submittedModalOpen, setSubmittedModalOpen] = useState(false);
 
   // Filter to allow only images and videos
   const filterFiles = (files: File[]) =>
@@ -80,38 +96,175 @@ export default function CreateCampaignSheet() {
     }
   };
 
+  const uploadSingleToPinata = async (file: File): Promise<string> => {
+    const formData = new FormData();
+    formData.append("files", file);
+    const response = await fetch("/api/uploadToPinata", {
+      method: "POST",
+      body: formData,
+    });
+    if (!response.ok) throw new Error("Failed to upload document");
+    const data = await response.json();
+    return data.ipfsHashes[0] as string;
+  };
+
+  const hashToGatewayUrl = (hash: string) =>
+    `https://gateway.pinata.cloud/ipfs/${hash}`;
+
+  /** Avoid `tx.wait()` when MetaMask caches a stale block number (e.g. Hardhat reset → "invalid block tag 4"). */
+  const waitForReceipt = async (provider: ethers.Provider, txHash: string) => {
+    const deadline = Date.now() + 120_000;
+    while (Date.now() < deadline) {
+      const receipt = await provider.getTransactionReceipt(txHash);
+      if (receipt) return receipt;
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    throw new Error(
+      "Transaction was not mined in time. Check Hardhat is running and try again."
+    );
+  };
+
+  const campaignIdFromReceipt = (
+    receipt: ethers.TransactionReceipt,
+    iface: ethers.Interface
+  ): number | null => {
+    const fragment = iface.getEvent("CampaignCreated");
+    if (!fragment) return null;
+    const topic0 = fragment.topicHash;
+    const target = CROWDFUNDING_CONTRACT_ADDRESS.toLowerCase();
+    for (const log of receipt.logs) {
+      if (log.address.toLowerCase() !== target) continue;
+      if (log.topics[0] !== topic0 || !log.topics[1]) continue;
+      return Number(BigInt(log.topics[1]));
+    }
+    return null;
+  };
+
   // Handle campaign creation submission
   const handleSubmit = async () => {
     if (!title || !description || Number(goal) <= 0 || Number(duration) <= 0) {
       toast.error("Please fill in all fields correctly.", {});
       return;
     }
+    if (!aadharFile || !legitimacyFile) {
+      toast.error(
+        "Please upload your self-attested Aadhaar copy and a legitimacy document (e.g. hospital bill).",
+        {}
+      );
+      return;
+    }
     setLoading(true);
     try {
       const mediaHashes = await uploadFilesToPinata(files);
+      const [aadharHash, proofHash] = await Promise.all([
+        uploadSingleToPinata(aadharFile),
+        uploadSingleToPinata(legitimacyFile),
+      ]);
+      const aadharDocumentUrl = hashToGatewayUrl(aadharHash);
+      const legitimacyProofUrl = hashToGatewayUrl(proofHash);
 
       // Duration in seconds as expected by the contract
       const durationInSeconds = Number(duration) * 24 * 60 * 60;
 
       const contract = await getContract();
+      const runner = contract.runner;
+      const provider =
+        runner && "provider" in runner && runner.provider
+          ? runner.provider
+          : new ethers.BrowserProvider(window.ethereum);
       const categoryIndex = ["Health", "Education", "Economy", "Accident", "Other"].indexOf(category);
+      if (categoryIndex < 0) {
+        throw new Error("Invalid category selected.");
+      }
+
+      const deployedCode = await provider.getCode(CROWDFUNDING_CONTRACT_ADDRESS);
+      if (!deployedCode || deployedCode === "0x") {
+        throw new Error(
+          `No contract bytecode at ${CROWDFUNDING_CONTRACT_ADDRESS}. Start Hardhat and run: npx hardhat run scripts/deploy.ts --network localhost`
+        );
+      }
+
+      // createCampaign deploys a nested Escrow contract; wallets often underestimate gas → Hardhat -32603.
+      const createOverrides = { gasLimit: 4_000_000n };
+
+      try {
+        await contract.createCampaign.staticCall(
+          title,
+          description,
+          ethers.parseEther(goal),
+          durationInSeconds,
+          categoryIndex,
+          mediaHashes,
+          createOverrides
+        );
+      } catch (simErr: unknown) {
+        const msg = simErr instanceof Error ? simErr.message : String(simErr);
+        throw new Error(
+          `Campaign would fail on-chain: ${msg}. If the contract is not deployed at the configured address, run the deploy script on your local node.`
+        );
+      }
+
       const tx = await contract.createCampaign(
         title,
         description,
         ethers.parseEther(goal),
         durationInSeconds,
         categoryIndex,
-        mediaHashes
+        mediaHashes,
+        createOverrides
       );
-      await tx.wait();
-      toast.success("Campaign created successfully", {});
+      const receipt = await waitForReceipt(provider, tx.hash);
+      if (receipt.status === 0) {
+        throw new Error("Transaction reverted on-chain.");
+      }
+      let newCampaignId = campaignIdFromReceipt(receipt, contract.interface);
+      if (newCampaignId === null) {
+        try {
+          const count = await contract.campaignCount({ blockTag: "latest" });
+          newCampaignId = Number(count) - 1;
+        } catch {
+          throw new Error(
+            "Could not read new campaign id from receipt. If you restarted Hardhat, reset MetaMask: Settings → Advanced → Clear activity tab data for this network."
+          );
+        }
+      }
 
-      // Reset form and close sheet
+      const kycRes = await fetch("/api/kyc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          campaignId: newCampaignId,
+          aadharDocumentUrl,
+          legitimacyProofUrl,
+        }),
+      });
       resetForm();
       setOpen(false);
+
+      if (!kycRes.ok) {
+        const err = await kycRes.json().catch(() => ({}));
+        console.error("KYC submit failed:", err);
+        toast.error(
+          "Campaign was created but verification upload failed. Complete documents from your dashboard.",
+          {}
+        );
+      } else {
+        setSubmittedModalOpen(true);
+      }
     } catch (error) {
       console.error("Error creating campaign:", error);
-      toast.error("Failed to create campaign", {});
+      const msg =
+        error instanceof Error ? error.message : String(error);
+      const staleBlock =
+        /invalid block tag|block tag|latest block number is/i.test(msg);
+      toast.error(
+        staleBlock
+          ? "Wallet is out of sync with your local node. Restart Hardhat, then in MetaMask: Settings → Advanced → Clear activity tab data (for Localhost), refresh the page, and try again."
+          : msg.length < 120
+            ? msg
+            : "Failed to create campaign. Check the console for details.",
+        {}
+      );
     } finally {
       setLoading(false);
     }
@@ -125,6 +278,8 @@ export default function CreateCampaignSheet() {
     setDuration("");
     setCategory("Health");
     setFiles([]);
+    setAadharFile(null);
+    setLegitimacyFile(null);
   };
 
   // Remove all selected files
@@ -146,6 +301,7 @@ export default function CreateCampaignSheet() {
   };
 
   return (
+    <>
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
         <Button className="h-14 px-8 text-lg rounded-full bg-foreground text-background hover:bg-foreground/90 transition-transform hover:scale-105 active:scale-95 shadow-lg flex items-center gap-2">
@@ -158,7 +314,8 @@ export default function CreateCampaignSheet() {
             Start a Fundraiser
           </SheetTitle>
           <SheetDescription className="text-muted-foreground text-base">
-            Share your story and raise funds for what matters.
+            Share your story and raise funds for what matters. Upload verification documents; an admin will
+            review before your campaign is visible to donors.
           </SheetDescription>
         </SheetHeader>
 
@@ -227,7 +384,9 @@ export default function CreateCampaignSheet() {
                   placeholder="30"
                   className="bg-background border-input text-foreground focus:ring-2 focus:ring-primary/20 font-mono"
                   value={duration}
-                  onChange={(e: any) => handleNumberInput(e, setDuration)}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                    handleNumberInput(e, setDuration)
+                  }
                 />
               </div>
             </div>
@@ -241,8 +400,49 @@ export default function CreateCampaignSheet() {
                 placeholder="Tell your story... Why is this cause important?"
                 className="min-h-[150px] bg-background border-input text-foreground focus:ring-2 focus:ring-primary/20 resize-none leading-relaxed"
                 value={description}
-                onChange={(e: any) => setDescription(e.target.value)}
+                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
+                  setDescription(e.target.value)
+                }
               />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-2">
+                <Label htmlFor="aadharUpload" className="text-foreground font-medium">
+                  Self-attested Aadhaar copy <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="aadharUpload"
+                  type="file"
+                  accept="image/*,application/pdf"
+                  className="bg-background border-input text-foreground cursor-pointer"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    setAadharFile(f ?? null);
+                  }}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Clear scan or photo of your self-attested Aadhaar (image or PDF).
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="proofUpload" className="text-foreground font-medium">
+                  Legitimacy proof <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="proofUpload"
+                  type="file"
+                  accept="image/*,application/pdf"
+                  className="bg-background border-input text-foreground cursor-pointer"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    setLegitimacyFile(f ?? null);
+                  }}
+                />
+                <p className="text-xs text-muted-foreground">
+                  e.g. hospital bill, fee notice, or other document supporting your fundraiser.
+                </p>
+              </div>
             </div>
 
             {/* File Upload Area */}
@@ -337,12 +537,46 @@ export default function CreateCampaignSheet() {
                   Launching...
                 </span>
               ) : (
-                "Launch Campaign"
+                "Submit for review"
               )}
             </Button>
           </div>
         </div>
       </SheetContent>
     </Sheet>
+
+    <Dialog open={submittedModalOpen} onOpenChange={setSubmittedModalOpen}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="text-xl font-outfit pr-6">
+            Submitted for review
+          </DialogTitle>
+          <DialogDescription className="text-base text-foreground/90 leading-relaxed pt-2">
+            Your campaign is submitted for approval. To track the status, kindly go to your dashboard.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full sm:w-auto"
+            onClick={() => setSubmittedModalOpen(false)}
+          >
+            Close
+          </Button>
+          <Button
+            type="button"
+            className="w-full sm:w-auto"
+            onClick={() => {
+              setSubmittedModalOpen(false);
+              router.push("/dashboard");
+            }}
+          >
+            Go to dashboard
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }
