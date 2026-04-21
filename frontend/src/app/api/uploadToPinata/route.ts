@@ -8,13 +8,6 @@ const pinata = new PinataSDK({
   pinataSecretApiKey: "1db10325515c7065b6147cb10151d578284af8b9b20f931a8e55acdde674e1fa",
 });
 
-// Disable default body parser for handling multipart/form-data
-export const config = {
-  api: {
-    bodyParser: false,
-  },
-};
-
 export async function POST(request: NextRequest) {
   const formData = await request.formData();
   const files = formData.getAll("files") as File[];

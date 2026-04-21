@@ -1,132 +1,235 @@
-
 import { NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
+import type { KYCRequest, ReviewStatus } from "@/lib/kyc-types";
 
 const dataFilePath = path.join(process.cwd(), "data", "kyc-data.json");
 const legacyFilePath = path.join(process.cwd(), "data", "kyc-status.json");
 
-interface KYCRequest {
-    campaignId: number;
-    status: "PENDING" | "APPROVED" | "REJECTED";
-    documentUrl: string;
-    submittedAt: string;
+interface Data {
+  requests: KYCRequest[];
 }
 
-interface Data {
-    requests: KYCRequest[];
+function gatewayUrlFromHash(hash: string) {
+  if (!hash) return "";
+  if (hash.startsWith("http")) return hash;
+  return `https://gateway.pinata.cloud/ipfs/${hash}`;
+}
+
+function normalizeRequest(raw: Record<string, unknown>): KYCRequest {
+  const campaignId = Number(raw.campaignId);
+  const status = (raw.status as ReviewStatus) || "PENDING";
+  const submittedAt = (raw.submittedAt as string) || new Date().toISOString();
+  let aadhar =
+    (raw.aadharDocumentUrl as string) ||
+    (raw.documentUrl as string) ||
+    "";
+  const docHash = raw.documentHash as string | undefined;
+  if (!aadhar && docHash) {
+    aadhar = gatewayUrlFromHash(docHash);
+  }
+  const legitimacy = (raw.legitimacyProofUrl as string) || "";
+  return {
+    campaignId,
+    status,
+    aadharDocumentUrl: aadhar,
+    legitimacyProofUrl: legitimacy,
+    documentUrl: raw.documentUrl as string | undefined,
+    submittedAt,
+    rejectionReason: raw.rejectionReason as string | undefined,
+  };
 }
 
 function readData(): Data {
-    if (!fs.existsSync(dataFilePath)) {
-        // Migrate old data if it exists or start fresh
-        if (fs.existsSync(legacyFilePath)) {
-            try {
-                const oldData = JSON.parse(fs.readFileSync(legacyFilePath, "utf-8"));
-                const migratedRequests = (oldData.verifiedCampaigns || []).map((id: number) => ({
-                    campaignId: id,
-                    status: "APPROVED",
-                    documentUrl: "",
-                    submittedAt: new Date().toISOString(),
-                }));
-                return { requests: migratedRequests };
-            } catch (e) { }
-        }
-        return { requests: [] };
+  if (!fs.existsSync(dataFilePath)) {
+    if (fs.existsSync(legacyFilePath)) {
+      try {
+        const oldData = JSON.parse(fs.readFileSync(legacyFilePath, "utf-8"));
+        const migratedRequests = (oldData.verifiedCampaigns || []).map(
+          (id: number) => ({
+            campaignId: id,
+            status: "APPROVED" as const,
+            aadharDocumentUrl: "",
+            legitimacyProofUrl: "",
+            submittedAt: new Date().toISOString(),
+          })
+        );
+        return { requests: migratedRequests };
+      } catch {
+        /* empty */
+      }
     }
-    const fileContent = fs.readFileSync(dataFilePath, "utf-8");
-    try {
-        return JSON.parse(fileContent);
-    } catch (error) {
-        return { requests: [] };
-    }
+    return { requests: [] };
+  }
+  const fileContent = fs.readFileSync(dataFilePath, "utf-8");
+  try {
+    const parsed = JSON.parse(fileContent) as { requests?: Record<string, unknown>[] };
+    const requests = (parsed.requests || []).map((r) => normalizeRequest(r));
+    return { requests };
+  } catch {
+    return { requests: [] };
+  }
 }
 
 function writeData(data: Data) {
-    fs.writeFileSync(dataFilePath, JSON.stringify(data, null, 2));
+  if (!fs.existsSync(path.dirname(dataFilePath))) {
+    fs.mkdirSync(path.dirname(dataFilePath), { recursive: true });
+  }
+  fs.writeFileSync(dataFilePath, JSON.stringify(data, null, 2));
 }
 
-// GET: 
-// 1. ?admin=true -> Returns all requests (for Admin Panel)
-// 2. Default -> Returns { verifiedCampaigns: [ids], requests: [only relevant to user or general status map] }
 export async function GET(request: Request) {
-    const { searchParams } = new URL(request.url);
-    const isAdmin = searchParams.get("admin") === "true";
-    const data = readData();
+  const { searchParams } = new URL(request.url);
+  const isAdmin = searchParams.get("admin") === "true";
+  const data = readData();
 
-    if (isAdmin) {
-        return NextResponse.json({ requests: data.requests });
-    }
+  if (isAdmin) {
+    return NextResponse.json({ requests: data.requests });
+  }
 
-    // Public/User view: verified IDs list + status map for dashboard
-    const verifiedCampaigns = data.requests
-        .filter(r => r.status === "APPROVED")
-        .map(r => r.campaignId);
+  const verifiedCampaigns = data.requests
+    .filter((r) => r.status === "APPROVED")
+    .map((r) => r.campaignId);
 
-    const statusMap = data.requests.reduce((acc, curr) => {
-        acc[curr.campaignId] = curr.status;
-        return acc;
-    }, {} as Record<number, string>);
+  const statusMap = data.requests.reduce(
+    (acc, curr) => {
+      acc[curr.campaignId] = curr.status;
+      return acc;
+    },
+    {} as Record<number, string>
+  );
 
-    return NextResponse.json({ verifiedCampaigns, statusMap });
+  const rejectionReasons = data.requests.reduce(
+    (acc, curr) => {
+      if (curr.status === "REJECTED" && curr.rejectionReason) {
+        acc[curr.campaignId] = curr.rejectionReason;
+      }
+      return acc;
+    },
+    {} as Record<number, string>
+  );
+
+  return NextResponse.json({ verifiedCampaigns, statusMap, rejectionReasons });
 }
 
-// POST: Submit a new KYC Request
 export async function POST(request: Request) {
-    try {
-        const body = await request.json();
-        const { campaignId, documentUrl } = body;
+  try {
+    const body = await request.json();
+    const campaignId = body.campaignId;
+    const aadharDocumentUrl = body.aadharDocumentUrl as string | undefined;
+    const legitimacyProofUrl = body.legitimacyProofUrl as string | undefined;
+    const legacyUrl = body.documentUrl as string | undefined;
 
-        if (campaignId === undefined || !documentUrl) {
-            return NextResponse.json({ success: false, error: "Missing campaignId or documentUrl" }, { status: 400 });
-        }
-
-        const data = readData();
-        const existingIndex = data.requests.findIndex(r => r.campaignId === campaignId);
-
-        const newRequest: KYCRequest = {
-            campaignId,
-            status: "PENDING",
-            documentUrl,
-            submittedAt: new Date().toISOString(),
-        };
-
-        if (existingIndex >= 0) {
-            // Update existing request (resubmission)
-            data.requests[existingIndex] = newRequest;
-        } else {
-            data.requests.push(newRequest);
-        }
-
-        writeData(data);
-        return NextResponse.json({ success: true, request: newRequest });
-    } catch (error) {
-        return NextResponse.json({ success: false, error: "Failed to submit KYC" }, { status: 500 });
+    if (campaignId === undefined || campaignId === null) {
+      return NextResponse.json(
+        { success: false, error: "Missing campaignId" },
+        { status: 400 }
+      );
     }
+
+    const aadhar = aadharDocumentUrl || legacyUrl || "";
+    const proof = legitimacyProofUrl || "";
+
+    if (!aadhar || !proof) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "Missing aadharDocumentUrl or legitimacyProofUrl (both are required)",
+        },
+        { status: 400 }
+      );
+    }
+
+    const data = readData();
+    const existingIndex = data.requests.findIndex(
+      (r) => r.campaignId === Number(campaignId)
+    );
+
+    const newRequest: KYCRequest = {
+      campaignId: Number(campaignId),
+      status: "PENDING",
+      aadharDocumentUrl: aadhar,
+      legitimacyProofUrl: proof,
+      submittedAt: new Date().toISOString(),
+    };
+
+    if (existingIndex >= 0) {
+      data.requests[existingIndex] = {
+        ...newRequest,
+        rejectionReason: undefined,
+      };
+    } else {
+      data.requests.push(newRequest);
+    }
+
+    writeData(data);
+    return NextResponse.json({ success: true, request: newRequest });
+  } catch {
+    return NextResponse.json(
+      { success: false, error: "Failed to submit verification" },
+      { status: 500 }
+    );
+  }
 }
 
-// PUT: Update Status (Admin Action or Auto-Verify)
 export async function PUT(request: Request) {
-    try {
-        const body = await request.json();
-        const { campaignId, status } = body;
+  try {
+    const body = await request.json();
+    const { campaignId, status, rejectionReason } = body;
 
-        if (campaignId === undefined || !["APPROVED", "REJECTED"].includes(status)) {
-            return NextResponse.json({ success: false, error: "Invalid status update" }, { status: 400 });
-        }
-
-        const data = readData();
-        const requestIndex = data.requests.findIndex(r => r.campaignId === campaignId);
-
-        if (requestIndex === -1) {
-            return NextResponse.json({ success: false, error: "Request not found" }, { status: 404 });
-        }
-
-        data.requests[requestIndex].status = status;
-        writeData(data);
-
-        return NextResponse.json({ success: true, updatedRequest: data.requests[requestIndex] });
-    } catch (error) {
-        return NextResponse.json({ success: false, error: "Failed to update status" }, { status: 500 });
+    if (
+      campaignId === undefined ||
+      !["APPROVED", "REJECTED"].includes(status)
+    ) {
+      return NextResponse.json(
+        { success: false, error: "Invalid status update" },
+        { status: 400 }
+      );
     }
+
+    if (status === "REJECTED") {
+      const reason =
+        typeof rejectionReason === "string" ? rejectionReason.trim() : "";
+      if (!reason) {
+        return NextResponse.json(
+          { success: false, error: "rejectionReason is required when rejecting" },
+          { status: 400 }
+        );
+      }
+    }
+
+    const data = readData();
+    const requestIndex = data.requests.findIndex(
+      (r) => r.campaignId === Number(campaignId)
+    );
+
+    if (requestIndex === -1) {
+      return NextResponse.json(
+        { success: false, error: "Request not found" },
+        { status: 404 }
+      );
+    }
+
+    data.requests[requestIndex].status = status;
+    if (status === "REJECTED") {
+      data.requests[requestIndex].rejectionReason = String(
+        rejectionReason
+      ).trim();
+    } else {
+      delete data.requests[requestIndex].rejectionReason;
+    }
+
+    writeData(data);
+
+    return NextResponse.json({
+      success: true,
+      updatedRequest: data.requests[requestIndex],
+    });
+  } catch {
+    return NextResponse.json(
+      { success: false, error: "Failed to update status" },
+      { status: 500 }
+    );
+  }
 }

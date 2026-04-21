@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { getContract, connectWallet } from "@/lib/contract";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Loader2, ShieldCheck, Upload, FileText } from "lucide-react";
+import { Loader2, ShieldCheck, Upload, FileText, ArrowLeft } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
 interface Campaign {
@@ -22,19 +23,16 @@ interface Campaign {
     mediaHashes: string[];
 }
 
-interface KYCStatus {
-    status: "PENDING" | "APPROVED" | "REJECTED";
-    documentUrl?: string;
-    submittedAt?: string;
-}
 
 export default function Dashboard() {
     const [campaigns, setCampaigns] = useState<Campaign[]>([]);
     const [address, setAddress] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [kycStatusMap, setKycStatusMap] = useState<Record<number, string>>({});
+    const [rejectionReasons, setRejectionReasons] = useState<Record<number, string>>({});
     const [uploadingId, setUploadingId] = useState<number | null>(null);
-    const [selectedFiles, setSelectedFiles] = useState<Record<number, File>>({});
+    const [selectedAadhar, setSelectedAadhar] = useState<Record<number, File>>({});
+    const [selectedProof, setSelectedProof] = useState<Record<number, File>>({});
 
     // Fetch verified campaigns
     const fetchVerifiedStatus = async () => {
@@ -43,6 +41,9 @@ export default function Dashboard() {
             const data = await res.json();
             if (data.statusMap) {
                 setKycStatusMap(data.statusMap);
+            }
+            if (data.rejectionReasons) {
+                setRejectionReasons(data.rejectionReasons);
             }
         } catch (err) {
             console.error("Error fetching KYC status", err);
@@ -121,51 +122,60 @@ export default function Dashboard() {
         }
     };
 
-    const handleFileSelect = (campaignId: number, e: React.ChangeEvent<HTMLInputElement>) => {
-        if (e.target.files && e.target.files[0]) {
-            setSelectedFiles(prev => ({ ...prev, [campaignId]: e.target.files![0] }));
-        }
+    const uploadOne = async (file: File) => {
+        const formData = new FormData();
+        formData.append("files", file);
+        const uploadRes = await fetch("/api/uploadToPinata", { method: "POST", body: formData });
+        if (!uploadRes.ok) throw new Error("Upload failed");
+        const uploadData = await uploadRes.json();
+        const ipfsHash = uploadData.ipfsHashes[0] as string;
+        return `https://gateway.pinata.cloud/ipfs/${ipfsHash}`;
     };
 
     const handleKYCSubmit = async (campaignId: number) => {
-        const file = selectedFiles[campaignId];
-        if (!file) {
-            toast.error("Please upload a document first.");
+        const aadhar = selectedAadhar[campaignId];
+        const proof = selectedProof[campaignId];
+        if (!aadhar || !proof) {
+            toast.error("Please upload both your self-attested Aadhaar and a legitimacy document.");
             return;
         }
 
         setUploadingId(campaignId);
 
         try {
-            // 1. Upload to Pinata
-            const formData = new FormData();
-            formData.append("files", file); // Pinata expects 'files' (plural) usually or check API
+            const [aadharDocumentUrl, legitimacyProofUrl] = await Promise.all([
+                uploadOne(aadhar),
+                uploadOne(proof),
+            ]);
 
-            // Re-using the /api/uploadToPinata route which we know exists
-            const uploadRes = await fetch("/api/uploadToPinata", {
-                method: "POST",
-                body: formData,
-            });
-
-            if (!uploadRes.ok) throw new Error("Upload failed");
-
-            const uploadData = await uploadRes.json();
-            const ipfsHash = uploadData.ipfsHashes[0];
-            const documentUrl = `https://gateway.pinata.cloud/ipfs/${ipfsHash}`;
-
-            // 2. Submit KYC Request to our Backend
             const res = await fetch("/api/kyc", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     campaignId,
-                    documentUrl
+                    aadharDocumentUrl,
+                    legitimacyProofUrl,
                 }),
             });
 
             if (res.ok) {
                 toast.success("Documents submitted for verification!");
-                setKycStatusMap(prev => ({ ...prev, [campaignId]: "PENDING" }));
+                setKycStatusMap((prev) => ({ ...prev, [campaignId]: "PENDING" }));
+                setRejectionReasons((prev) => {
+                    const next = { ...prev };
+                    delete next[campaignId];
+                    return next;
+                });
+                setSelectedAadhar((p) => {
+                    const n = { ...p };
+                    delete n[campaignId];
+                    return n;
+                });
+                setSelectedProof((p) => {
+                    const n = { ...p };
+                    delete n[campaignId];
+                    return n;
+                });
             } else {
                 throw new Error("Submission failed");
             }
@@ -188,16 +198,24 @@ export default function Dashboard() {
     return (
         <div className="min-h-screen bg-background text-foreground p-8">
             <div className="max-w-6xl mx-auto">
-                <header className="flex justify-between items-center mb-12">
-                    <div>
-                        <h1 className="text-4xl font-bold font-outfit mb-2">Creator Dashboard</h1>
-                        <p className="text-muted-foreground">Manage your campaigns and verification status</p>
+                <header className="mb-12">
+                    <Button variant="ghost" size="sm" className="-ml-2 mb-4 text-muted-foreground hover:text-foreground" asChild>
+                        <Link href="/" className="inline-flex items-center gap-2">
+                            <ArrowLeft className="h-4 w-4" />
+                            Back to home
+                        </Link>
+                    </Button>
+                    <div className="flex justify-between items-center gap-4 flex-wrap">
+                        <div>
+                            <h1 className="text-4xl font-bold font-outfit mb-2">Creator Dashboard</h1>
+                            <p className="text-muted-foreground">Manage your campaigns and verification status</p>
+                        </div>
+                        {!address && (
+                            <Button onClick={handleConnect} className="rounded-full shrink-0">
+                                Connect Wallet
+                            </Button>
+                        )}
                     </div>
-                    {!address && (
-                        <Button onClick={handleConnect} className="rounded-full">
-                            Connect Wallet
-                        </Button>
-                    )}
                 </header>
 
                 {!address ? (
@@ -210,13 +228,19 @@ export default function Dashboard() {
                     <div className="text-center py-20 bg-muted/10 rounded-xl border border-dashed border-muted">
                         <FileText className="w-16 h-16 mx-auto mb-4 text-muted-foreground/50" />
                         <h2 className="text-xl font-semibold mb-2">No Campaigns Found</h2>
-                        <p className="text-muted-foreground">You haven't created any campaigns yet.</p>
+                        <p className="text-muted-foreground">You have not created any campaigns yet.</p>
                     </div>
                 ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
                         <AnimatePresence>
                             {campaigns.map((campaign) => {
-                                const status = kycStatusMap[Number(campaign.campaignId)];
+                                const cid = campaign.campaignId;
+                                const status =
+                                    kycStatusMap[cid] ??
+                                    (kycStatusMap as Record<string, string>)[String(cid)];
+                                const rejectReason =
+                                    rejectionReasons[cid] ??
+                                    (rejectionReasons as Record<string, string>)[String(cid)];
                                 const isVerified = status === "APPROVED";
                                 const isPending = status === "PENDING";
                                 const isRejected = status === "REJECTED";
@@ -236,14 +260,17 @@ export default function Dashboard() {
                                     statusText = "Rejected";
                                 }
 
+                                const needsInitialVerification =
+                                    !isVerified && !isPending && !isRejected;
+
                                 return (
                                     <motion.div
                                         key={campaign.campaignId}
                                         initial={{ opacity: 0, scale: 0.95 }}
                                         animate={{ opacity: 1, scale: 1 }}
-                                        className="bg-card border border-border rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-all"
+                                        className="bg-card border border-border rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-all h-fit"
                                     >
-                                        <div className="p-6">
+                                        <div className="p-6 flex flex-col">
                                             <div className="flex justify-between items-start mb-4">
                                                 <span className={`px-2 py-1 text-xs font-semibold rounded-full border ${statusColor}`}>
                                                     {statusText}
@@ -252,28 +279,53 @@ export default function Dashboard() {
                                             </div>
 
                                             <h3 className="text-xl font-bold font-outfit mb-2 line-clamp-1">{campaign.title}</h3>
-                                            <p className="text-muted-foreground text-sm line-clamp-2 mb-6">{campaign.description}</p>
+                                            <p className="text-muted-foreground text-sm line-clamp-2 mb-4">{campaign.description}</p>
 
                                             {isRejected && (
-                                                <div className="mb-4 p-3 bg-red-50 dark:bg-red-900/10 border border-red-200 dark:border-red-800 rounded text-xs text-red-600 dark:text-red-400">
-                                                    <strong>Note:</strong> Your previous submission was rejected. Please upload valid clear documents.
+                                                <div className="mb-0 p-3 bg-red-50 dark:bg-red-900/10 border border-red-200 dark:border-red-800 rounded text-sm text-red-700 dark:text-red-300 space-y-1">
+                                                    <p className="font-semibold">Rejected by reviewer</p>
+                                                    {rejectReason ? (
+                                                        <p className="text-red-600 dark:text-red-400">{rejectReason}</p>
+                                                    ) : (
+                                                        <p className="text-xs text-muted-foreground">
+                                                            This campaign will not be listed. You can create a new campaign from the home page if you still need support.
+                                                        </p>
+                                                    )}
                                                 </div>
                                             )}
 
-                                            {!isVerified && !isPending && (
-                                                <div className="bg-muted/30 p-4 rounded-lg border border-border/50">
+                                            {needsInitialVerification && (
+                                                <div className="bg-muted/30 p-4 rounded-lg border border-border/50 mt-4">
                                                     <h4 className="text-sm font-semibold mb-3 flex items-center gap-2">
                                                         <ShieldCheck className="w-4 h-4 text-primary" />
-                                                        KYC Verification Required
+                                                        Verification required
                                                     </h4>
+                                                    <p className="text-xs text-muted-foreground mb-3">
+                                                        Your campaign is on-chain but no verification request was received. Upload documents to submit for admin review.
+                                                    </p>
                                                     <div className="space-y-3">
                                                         <div className="space-y-1">
-                                                            <Label className="text-xs">Upload Aadhar Card / ID Proof</Label>
+                                                            <Label className="text-xs">Self-attested Aadhaar (image or PDF)</Label>
                                                             <Input
                                                                 type="file"
                                                                 className="text-xs bg-background h-9"
-                                                                accept="image/*"
-                                                                onChange={(e) => handleFileSelect(campaign.campaignId, e)}
+                                                                accept="image/*,application/pdf"
+                                                                onChange={(e) => {
+                                                                    const f = e.target.files?.[0];
+                                                                    if (f) setSelectedAadhar((p) => ({ ...p, [cid]: f }));
+                                                                }}
+                                                            />
+                                                        </div>
+                                                        <div className="space-y-1">
+                                                            <Label className="text-xs">Legitimacy proof (bill, notice, etc.)</Label>
+                                                            <Input
+                                                                type="file"
+                                                                className="text-xs bg-background h-9"
+                                                                accept="image/*,application/pdf"
+                                                                onChange={(e) => {
+                                                                    const f = e.target.files?.[0];
+                                                                    if (f) setSelectedProof((p) => ({ ...p, [cid]: f }));
+                                                                }}
                                                             />
                                                         </div>
                                                         <Button
@@ -290,7 +342,7 @@ export default function Dashboard() {
                                                             ) : (
                                                                 <>
                                                                     <Upload className="w-3 h-3 mr-2" />
-                                                                    Submit for Verification
+                                                                    Submit for verification
                                                                 </>
                                                             )}
                                                         </Button>
@@ -299,20 +351,24 @@ export default function Dashboard() {
                                             )}
 
                                             {isPending && (
-                                                <div className="p-4 bg-blue-50 dark:bg-blue-900/10 rounded-lg border border-blue-100 dark:border-blue-800/20 text-center">
-                                                    <p className="text-blue-700 dark:text-blue-400 text-sm font-medium flex flex-col items-center justify-center gap-2">
-                                                        <Loader2 className="w-5 h-5 animate-spin" />
-                                                        Verification in Progress...
-                                                        <span className="text-xs font-normal opacity-80">Our admin team or automated systems are reviewing your documents.</span>
+                                                <div className="mt-4 p-4 bg-blue-50 dark:bg-blue-900/10 rounded-lg border border-blue-100 dark:border-blue-800/20">
+                                                    <p className="text-blue-700 dark:text-blue-400 text-sm font-medium flex flex-col items-start gap-2">
+                                                        <span className="inline-flex items-center gap-2">
+                                                            <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                                                            Verification in progress
+                                                        </span>
+                                                        <span className="text-xs font-normal opacity-80 pl-7">
+                                                            Our team is reviewing your documents.
+                                                        </span>
                                                     </p>
                                                 </div>
                                             )}
 
                                             {isVerified && (
-                                                <div className="p-4 bg-green-50 dark:bg-green-900/10 rounded-lg border border-green-100 dark:border-green-800/20 text-center">
-                                                    <p className="text-green-700 dark:text-green-400 text-sm font-medium flex items-center justify-center gap-2">
-                                                        <ShieldCheck className="w-4 h-4" />
-                                                        Campaign is Verified & Visible
+                                                <div className="mt-4 py-3 px-4 bg-green-50 dark:bg-green-900/10 rounded-lg border border-green-100 dark:border-green-800/20">
+                                                    <p className="text-green-700 dark:text-green-400 text-sm font-medium inline-flex items-center gap-2">
+                                                        <ShieldCheck className="w-4 h-4 shrink-0" />
+                                                        Verified and visible to donors
                                                     </p>
                                                 </div>
                                             )}

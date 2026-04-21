@@ -212,6 +212,10 @@ export default function CampaignDetails() {
   const [refundLoading, setRefundLoading] = useState<boolean>(false);
   const [releaseLoading, setReleaseLoading] = useState<boolean>(false);
   const [copiedAddress, setCopiedAddress] = useState<string | null>(null);
+  const [reviewStatus, setReviewStatus] = useState<string | undefined>(undefined);
+  const [reviewRejectionReason, setReviewRejectionReason] = useState<string | undefined>(
+    undefined
+  );
 
   const fetchData = async () => {
     try {
@@ -276,6 +280,18 @@ export default function CampaignDetails() {
         const address = await connectWallet();
         setWalletAddress(address);
         localStorage.setItem("walletAddress", address);
+      }
+
+      try {
+        const kycRes = await fetch("/api/kyc");
+        const kycJson = await kycRes.json();
+        const sm = (kycJson.statusMap || {}) as Record<string, string>;
+        const rr = (kycJson.rejectionReasons || {}) as Record<string, string>;
+        setReviewStatus(sm[String(id)]);
+        setReviewRejectionReason(rr[String(id)]);
+      } catch {
+        setReviewStatus(undefined);
+        setReviewRejectionReason(undefined);
       }
     } catch (error) {
       console.error("Error fetching campaign details:", error);
@@ -418,13 +434,36 @@ export default function CampaignDetails() {
         <div className="bg-card p-8 rounded-xl shadow-lg text-center border border-border">
           <h2 className="text-2xl font-bold mb-4">Campaign Not Found</h2>
           <p className="mb-6 text-muted-foreground">
-            The campaign you're looking for doesn't exist or has been removed.
+            The campaign you are looking for does not exist or has been removed.
           </p>
           <Button
             onClick={() => router.push("/")}
             variant="outline"
           >
             Back to Campaigns
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const isPubliclyApproved = reviewStatus === "APPROVED";
+  const isCampaignCreator =
+    !!walletAddress &&
+    walletAddress.toLowerCase() === campaign.creator.toLowerCase();
+
+  if (!isPubliclyApproved && !isCampaignCreator) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background text-foreground px-4">
+        <div className="bg-card p-8 rounded-xl shadow-lg text-center border border-border max-w-md">
+          <Shield className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
+          <h2 className="text-2xl font-bold mb-4 font-outfit">Not listed yet</h2>
+          <p className="mb-6 text-muted-foreground">
+            This fundraiser is awaiting admin verification. Once approved, it will appear on the main page
+            and accept donations.
+          </p>
+          <Button onClick={() => router.push("/")} variant="outline">
+            Back to home
           </Button>
         </div>
       </div>
@@ -463,7 +502,8 @@ export default function CampaignDetails() {
 
   const isContributor = walletAddress && contributors.includes(walletAddress);
 
-  const contributeDisabled = contributeLoading || campaign?.status !== 0;
+  const contributeDisabled =
+    contributeLoading || campaign?.status !== 0 || !isPubliclyApproved;
   const releaseDisabled = releaseLoading || !canRelease;
   const refundDisabled =
     refundLoading ||
@@ -503,6 +543,33 @@ export default function CampaignDetails() {
           animate={{ opacity: 1 }}
           transition={{ duration: 0.5, delay: 0.1 }}
         >
+          {isCampaignCreator && !isPubliclyApproved && (
+            <div
+              className={`mb-6 rounded-xl border p-4 text-sm ${
+                reviewStatus === "REJECTED"
+                  ? "border-destructive/50 bg-destructive/5 text-destructive"
+                  : "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-100"
+              }`}
+            >
+              <p className="font-semibold flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4" />
+                {reviewStatus === "REJECTED"
+                  ? "Verification rejected"
+                  : "Awaiting admin verification"}
+              </p>
+              <p className="mt-1 opacity-90">
+                {reviewStatus === "REJECTED"
+                  ? "You can upload new documents from your dashboard and resubmit for review."
+                  : "Donors cannot see or fund this page until an admin approves your documents."}
+              </p>
+              {reviewStatus === "REJECTED" && reviewRejectionReason && (
+                <p className="mt-3 text-sm font-medium border-t border-destructive/20 pt-3">
+                  Reason: {reviewRejectionReason}
+                </p>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             {/* Left Column - Media */}
             <div className="lg:col-span-2">
@@ -647,7 +714,7 @@ export default function CampaignDetails() {
                       </div>
                     </div>
 
-                    {campaign.status === 0 && (
+                    {campaign.status === 0 && isPubliclyApproved && (
                       <form onSubmit={contribute} className="space-y-3 pt-2">
                         <div className="flex flex-col gap-3">
                           <Input

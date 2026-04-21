@@ -8,7 +8,10 @@ declare global {
   }
 }
 
-const contractAddress = "0x5FbDB2315678afecb367f032d93F642f64180aa3";
+export const CROWDFUNDING_CONTRACT_ADDRESS =
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3";
+
+const contractAddress = CROWDFUNDING_CONTRACT_ADDRESS;
 
 export const getContract = async () => {
   if (!window.ethereum) throw new Error("Please install MetaMask");
